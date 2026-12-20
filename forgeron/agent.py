@@ -85,6 +85,7 @@ class Agent:
             web_factory=web_factory or make_web_factory(config),
         )
         self.ctx.state["command_output_sink"] = self.ui.on_tool_output
+        self._requested_ctx = getattr(llm, "num_ctx", None)
         self._clamp_context_window()
         self.tool_mode = self._initial_tool_mode()
         self.messages: list[Message] = [Message(role="system", content=self._system_prompt())]
@@ -117,6 +118,18 @@ class Agent:
         if max_ctx and max_ctx < self.llm.num_ctx:
             self.llm.num_ctx = max_ctx
             self.config.set("ollama.num_ctx", max_ctx)
+
+    def switch_model(self, name: str) -> None:
+        """Change de modèle à chaud (capacités, fenêtre de contexte et prompt réévalués)."""
+        self.llm.model = name
+        self.config.set("model", name)
+        if isinstance(self.llm, OllamaClient) and self._requested_ctx:
+            self.llm.num_ctx = self._requested_ctx
+            self.config.set("ollama.num_ctx", self._requested_ctx)
+        self._clamp_context_window()
+        configured = self.config.get("tool_mode", "auto")
+        self.tool_mode = configured if configured in ("native", "text") else self._initial_tool_mode()
+        self.refresh_system_prompt()
 
     @property
     def context_window(self) -> int:

@@ -409,10 +409,7 @@ class Repl:
             if name not in installed and f"{name}:latest" not in installed:
                 self.console.print(f"[yellow]Modèle non installé.[/] Installez-le avec : [bold]ollama pull {name}[/]")
                 return
-        a.llm.model = name
-        a.config.set("model", name)
-        a.tool_mode = a._initial_tool_mode()
-        a.refresh_system_prompt()
+        a.switch_model(name)
         self.console.print(f"Modèle actif : [bold]{name}[/] (outils {'natifs' if a.tool_mode == 'native' else 'texte'})")
 
     def cmd_models(self) -> None:

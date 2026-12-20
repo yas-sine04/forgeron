@@ -249,3 +249,12 @@ def test_degenerate_output_is_retried(workspace):
     agent, llm = make_agent(workspace, [DegenerateOutput("boucle"), LLMError("prediction aborted, token repeat limit reached"), "ok"])
     assert agent.run("x") == "ok"
     assert "degenerated" in llm.calls[2]["messages"][-1]["content"]
+
+
+def test_switch_model_reevaluates_tool_mode(workspace):
+    agent, llm = make_agent(workspace, [])
+    assert agent.tool_mode == "native"
+    llm.supports_tools = False
+    agent.switch_model("autre-modele")
+    assert agent.llm.model == "autre-modele" and agent.tool_mode == "text"
+    assert "# Tool calling protocol" in agent.messages[0].content

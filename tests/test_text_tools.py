@@ -133,3 +133,23 @@ def test_repetition_guard():
     with pytest.raises(DegenerateOutput):
         for _ in range(100):
             guard2("return total / len(valeurs)\n")
+
+
+def test_stream_filter_holds_bare_json_tool_calls():
+    out = []
+    f = ToolCallStreamFilter(out.append)
+    for chunk in ["``", "`json\n{\"name\": \"read_file\", ", "\"arguments\": {\"path\": \"a\"}}\n```"]:
+        f.feed(chunk)
+    f.flush()
+    assert out == [] or "".join(out).strip() == ""
+    out2 = []
+    f2 = ToolCallStreamFilter(out2.append)
+    for chunk in ["{\"version\": ", "\"1.0\"}"]:
+        f2.feed(chunk)
+    f2.flush()
+    assert "".join(out2) == '{"version": "1.0"}'  # JSON ordinaire : affiché à la fin
+    out3 = []
+    f3 = ToolCallStreamFilter(out3.append)
+    f3.feed("```python\nprint(1)\n```")
+    f3.flush()
+    assert "".join(out3) == "```python\nprint(1)\n```"

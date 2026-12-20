@@ -198,7 +198,7 @@ forgeron/
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 95 tests, sans réseau ni modèle (faux LLM scripté, transport HTTP simulé)
+pytest            # 100+ tests, sans réseau ni modèle (faux LLM scripté, transport HTTP simulé)
 ```
 
 ## Limites (en toute honnêteté)

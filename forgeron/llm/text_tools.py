@@ -187,16 +187,43 @@ def to_text_protocol(messages: list[Message]) -> list[Message]:
 
 
 class ToolCallStreamFilter:
-    """Masque les blocs <tool_call> pendant l'affichage en streaming."""
+    """Masque les appels d'outils écrits en texte pendant l'affichage en streaming.
+
+    - blocs <tool_call>…</tool_call> : masqués au fil de l'eau ;
+    - réponse qui commence par « { » ou « ```json » : retenue jusqu'à la fin, puis affichée
+      seulement si ce n'était pas un appel d'outil.
+    """
 
     OPEN, CLOSE = "<tool_call>", "</tool_call>"
+    HOLD_PREFIXES = ("{", "```json", "```tool")
 
     def __init__(self, sink):
         self.sink = sink
         self.inside = False
         self.buffer = ""
+        self._decided = False
+        self._head = ""
+        self._holding = False
+        self._held = ""
 
     def feed(self, chunk: str) -> None:
+        if not self._decided:
+            self._head += chunk
+            start = self._head.lstrip()
+            if not start:
+                return
+            starts = any(start.startswith(p) for p in self.HOLD_PREFIXES)
+            if not starts and any(p.startswith(start) for p in self.HOLD_PREFIXES):
+                return  # début ambigu (ex. « `` ») : attendre la suite
+            self._decided = True
+            self._holding = starts
+            chunk, self._head = self._head, ""
+        if self._holding:
+            self._held += chunk
+            return
+        self._feed(chunk)
+
+    def _feed(self, chunk: str) -> None:
         self.buffer += chunk
         while self.buffer:
             tag = self.CLOSE if self.inside else self.OPEN
@@ -218,6 +245,15 @@ class ToolCallStreamFilter:
             break
 
     def flush(self) -> None:
+        if not self._decided and self._head:
+            self._decided = True
+            self._feed(self._head)
+            self._head = ""
+        if self._holding:
+            self._holding = False
+            if not looks_like_tool_call(self._held):
+                self._feed(self._held)
+            self._held = ""
         if not self.inside and self.buffer:
             self.sink(self.buffer)
         self.buffer = ""
