@@ -85,6 +85,7 @@ class Agent:
             web_factory=web_factory or make_web_factory(config),
         )
         self.ctx.state["command_output_sink"] = self.ui.on_tool_output
+        self._clamp_context_window()
         self.tool_mode = self._initial_tool_mode()
         self.messages: list[Message] = [Message(role="system", content=self._system_prompt())]
         self.last_prompt_tokens = 0
@@ -104,6 +105,18 @@ class Agent:
         except Exception:  # noqa: BLE001 - une info indisponible ne doit pas bloquer
             pass
         return "native"
+
+    def _clamp_context_window(self) -> None:
+        """Ne demande jamais plus de contexte que ce que le modèle sait gérer."""
+        if not isinstance(self.llm, OllamaClient):
+            return
+        try:
+            max_ctx = self.llm.model_info().context_length
+        except Exception:  # noqa: BLE001
+            return
+        if max_ctx and max_ctx < self.llm.num_ctx:
+            self.llm.num_ctx = max_ctx
+            self.config.set("ollama.num_ctx", max_ctx)
 
     @property
     def context_window(self) -> int:

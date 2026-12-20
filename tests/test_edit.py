@@ -85,3 +85,35 @@ def test_preview_is_unified_diff(ctx, workspace):
     (workspace / "a.py").write_text(SRC)
     diff = EditFile().preview(ctx, {"path": "a.py", "old_string": "return 1", "new_string": "return 2"})
     assert diff.startswith("--- a/a.py") and "-    return 1" in diff and "+    return 2" in diff
+
+
+def test_reindent_per_line_when_model_drops_all_indentation():
+    # Cas réel observé avec qwen3:4b : lignes de niveaux différents écrites sans indentation.
+    src = (
+        "def moyenne(valeurs):\n"
+        "    total = 0\n"
+        "    for v in valeurs:\n"
+        "        total += v\n"
+        "    return total / len(valeurs) + 1\n"
+    )
+    new, _, strategy = compute_edit(
+        src, "total += v\nreturn total / len(valeurs) + 1", "total += v\nreturn total / len(valeurs)"
+    )
+    assert strategy == "indentation ignorée"
+    assert new.endswith("        total += v\n    return total / len(valeurs)\n")
+
+
+def test_reindent_with_inserted_lines_keeps_relative_indent():
+    src = "class A:\n    def f(self):\n        return 1\n"
+    new, _, _ = compute_edit(
+        src,
+        "def f(self):\n    return 1",
+        "def f(self):\n    x = 2\n    return x",
+    )
+    assert new == "class A:\n    def f(self):\n        x = 2\n        return x\n"
+
+
+def test_reindent_tabs():
+    src = "func main() {\n\tif ok {\n\t\trun()\n\t}\n}\n"
+    new, _, _ = compute_edit(src, "if ok {\n\trun()\n}", "if ok {\n\trun()\n\tstop()\n}")
+    assert new == "func main() {\n\tif ok {\n\t\trun()\n\t\tstop()\n\t}\n}\n"

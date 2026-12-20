@@ -160,21 +160,48 @@ def _indent_of(line: str) -> str:
     return line[: len(line) - len(line.lstrip())]
 
 
+def _indent_width(line: str) -> int:
+    return len(_indent_of(line).expandtabs(4))
+
+
 def _reindent(new: str, old_block: list[str], matched_block: list[str]) -> str:
-    """Ajuste l'indentation de `new` selon le décalage observé entre old_string et le texte trouvé."""
-    old_first = next((l for l in old_block if l.strip()), "")
-    match_first = next((l for l in matched_block if l.strip()), "")
-    old_ind, match_ind = _indent_of(old_first), _indent_of(match_first)
-    if old_ind == match_ind:
+    """Ré-indente `new` ligne par ligne quand old_string ne respectait pas l'indentation du fichier.
+
+    Pour chaque ligne de old_string, on mesure l'écart d'indentation avec la ligne trouvée dans le
+    fichier. Chaque ligne de new_string reçoit l'écart de la ligne de old_string correspondante :
+    même texte, sinon même position, sinon la ligne précédente. Exemple : le modèle écrit
+    « total += v / return total » sans indentation alors que le fichier a 8 puis 4 espaces.
+    """
+    deltas = [
+        (_indent_width(m) - _indent_width(o)) if o.strip() else None
+        for o, m in zip(old_block, matched_block)
+    ]
+    if all(d in (0, None) for d in deltas):
         return new
+    by_text: dict[str, int] = {}
+    for o, d in zip(old_block, deltas):
+        if d is not None:
+            by_text.setdefault(o.strip(), d)
+    use_tabs = any(_indent_of(m).startswith("\t") for m in matched_block)
+    new_lines = new.split("\n")
+    same_shape = len(new_lines) == len(old_block)
+    last = next((d for d in deltas if d is not None), 0)
     out = []
-    for line in new.split("\n"):
+    for j, line in enumerate(new_lines):
         if not line.strip():
             out.append(line)
-        elif line.startswith(old_ind):
-            out.append(match_ind + line[len(old_ind):])
+            continue
+        key = line.strip()
+        if key in by_text:
+            delta = by_text[key]
+        elif same_shape and deltas[j] is not None:
+            delta = deltas[j]
         else:
-            out.append(match_ind + line.lstrip())
+            delta = last
+        last = delta
+        width = max(0, _indent_width(line) + delta)
+        indent = "\t" * (width // 4) + " " * (width % 4) if use_tabs else " " * width
+        out.append(indent + line.lstrip())
     return "\n".join(out)
 
 
