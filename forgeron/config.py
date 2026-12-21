@@ -36,6 +36,12 @@ DEFAULTS: dict[str, Any] = {
     "max_steps": 40,
     # Limite de tokens générés par réponse (évite les boucles de génération sans fin des petits modèles)
     "max_output_tokens": 4096,
+    "agent": {
+        # Consignes spécialisées selon le type de tâche (ML, algorithmes, web, bug, CLI) : voir profiles.py
+        "profiles": True,
+        # Avant la réponse finale, si des fichiers ont été modifiés : relecture de la demande point par point
+        "self_check": True,
+    },
     "ollama": {
         "host": "http://localhost:11434",
         "num_ctx": 16384,

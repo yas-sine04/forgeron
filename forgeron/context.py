@@ -143,7 +143,9 @@ Summarize the conversation above so that you can continue the work without it. B
 Do not call tools. Write the summary only."""
 
 
-def compact_messages(messages: list[Message], llm: LLMClient, keep_recent: int = 8) -> tuple[list[Message], str]:
+def compact_messages(
+    messages: list[Message], llm: LLMClient, keep_recent: int = 8, pinned_request: str = ""
+) -> tuple[list[Message], str]:
     """Résume la partie ancienne de la conversation. Renvoie (nouveaux messages, résumé)."""
     cut = find_compaction_cut(messages, keep_recent)
     if cut <= 1:
@@ -165,10 +167,11 @@ def compact_messages(messages: list[Message], llm: LLMClient, keep_recent: int =
     summary = llm.chat(request, tools=None).message.content.strip()
     if not summary:
         return messages, ""
-    note = Message(
-        role="user",
-        content="[Summary of the earlier part of this session — the full history was compacted]\n" + summary,
-    )
+    content = "[Summary of the earlier part of this session — the full history was compacted]\n" + summary
+    # La demande en cours est gardée mot pour mot : un résumé perd les détails (noms exacts, signatures…)
+    if pinned_request and any(m.role == "user" and pinned_request in m.content for m in old):
+        content += "\n\n[The user's current request, verbatim — it is still the task to complete]\n" + pinned_request
+    note = Message(role="user", content=content)
     ack = Message(role="assistant", content="Understood. I have the context of the earlier session and will continue from here.")
     new = [system, note, ack] + recent
     if recent and recent[0].role == "assistant":

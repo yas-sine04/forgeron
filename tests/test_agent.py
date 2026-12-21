@@ -69,6 +69,7 @@ def call(name, **args):
 
 
 def make_agent(workspace, script, mode="auto-edit", ui=None, **cfg):
+    cfg.setdefault("agent", {"profiles": False, "self_check": False})
     config = Config({"approval_mode": mode, "web": {"enabled": False}, **cfg})
     llm = ScriptedLLM(script)
     return Agent(config, llm, build_registry(config), workspace, ui=ui or RecordingUI()), llm
@@ -277,3 +278,52 @@ def test_invalid_text_tool_call_retries_are_bounded(workspace):
     agent, llm = make_agent(workspace, [broken, broken, broken], mode="full-auto")
     assert agent.run("crée a.py") == broken
     assert len(llm.calls) == 3
+
+
+def test_profile_guidance_is_added_to_the_request(workspace):
+    agent, llm = make_agent(workspace, ["ok"], agent={"profiles": True, "self_check": False})
+    agent.run("Implémente un réseau de neurones pour classifier des articles")
+    sent = llm.calls[0]["messages"][-1]["content"]
+    assert sent.startswith("Implémente un réseau de neurones")
+    assert "exact column names" in sent and "update_plan" in sent
+
+
+def test_self_check_runs_once_after_file_changes(workspace):
+    agent, llm = make_agent(workspace, [
+        call("write_file", path="a.py", content="def f():\n    return 1\n"),
+        "Fait.",
+        call("read_file", path="a.py"),
+        "Vérifié : f existe.",
+    ], mode="full-auto", agent={"profiles": False, "self_check": True})
+    assert agent.run("crée a.py avec une fonction f") == "Vérifié : f existe."
+    verify = llm.calls[2]["messages"][-1]["content"]
+    assert "self-check" in verify and "crée a.py avec une fonction f" in verify
+    assert len(llm.calls) == 4
+
+
+def test_no_self_check_without_file_changes(workspace):
+    agent, llm = make_agent(workspace, ["Bonjour !"], agent={"profiles": False, "self_check": True})
+    assert agent.run("salut") == "Bonjour !"
+    assert len(llm.calls) == 1
+
+
+def test_compaction_keeps_current_request_verbatim(workspace):
+    (workspace / "big.txt").write_text("x")
+    request = "Écris entrainer(chemin_csv) au niveau du module, colonne « texte »."
+    agent, llm = None, None
+
+    def summarizer(messages, tools):
+        return Message("assistant", "RÉSUMÉ vague.")
+
+    def list_and_fill(messages, tools):
+        llm.prompt_tokens = 15000  # le serveur signale un contexte presque plein au milieu de la boucle
+        return call("list_dir")
+
+    agent, llm = make_agent(
+        workspace,
+        [call("read_file", path="big.txt"), list_and_fill, summarizer, "fin"],
+        context={"keep_recent_messages": 2},
+    )
+    agent.run(request)
+    note = next(m.content for m in agent.messages if "RÉSUMÉ" in m.content)
+    assert request in note

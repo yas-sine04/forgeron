@@ -188,18 +188,20 @@ def run_task(task: Task, args, variant: str, log_dir: Path, tmp_root: Path) -> R
         "max_steps": args.max_steps,
         "ollama": {"num_ctx": args.num_ctx},
         "web": {"enabled": "no-web" not in args.ablation},
+        "agent": {"profiles": "no-profiles" not in args.ablation, "self_check": "no-selfcheck" not in args.ablation},
     }
     if args.think:
         overrides["think"] = args.think
     config = Config.load(ws, overrides)
     ui = EvalUI(log_dir / f"{task.id}.log")
     ui._w(f"# {task.id} — {args.model} — {variant}\n# {task.prompt}\n\n")
-    status, answer, llm_calls, tokens = "ok", "", 0, 0
+    status, answer = "ok", ""
+    counter = {"n": 0}
+    agent = None
     try:
         llm = create_client(config)
         deadline = started + args.timeout
         original_chat = llm.chat
-        counter = {"n": 0}
 
         def guarded_chat(*a, **kw):
             if time.monotonic() > deadline:
@@ -210,12 +212,13 @@ def run_task(task: Task, args, variant: str, log_dir: Path, tmp_root: Path) -> R
         llm.chat = guarded_chat  # type: ignore[method-assign]
         agent = Agent(config, llm, build_registry(config), ws, ui=ui)
         answer = agent.run(task.prompt)
-        llm_calls, tokens = counter["n"], agent.total_completion_tokens
     except LLMError as exc:
         status = "timeout" if "délai" in str(exc) else "erreur"
         answer = f"[{status}] {exc}"
     except Exception as exc:  # noqa: BLE001
         status, answer = "erreur", f"[erreur] {type(exc).__name__}: {exc}"
+    llm_calls = counter["n"]
+    tokens = agent.total_completion_tokens if agent else 0
     ok, out = check(task, ws)
     if status == "ok" and not ok:
         status = "échec"
@@ -268,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=int, default=2400, help="secondes par tâche")
     p.add_argument("--num-ctx", type=int, default=16384)
     p.add_argument("--think", choices=["on", "off", "auto"])
-    p.add_argument("--ablation", default="", help="no-recovery,no-fuzzy,no-web")
+    p.add_argument("--ablation", default="", help="no-recovery,no-fuzzy,no-web,no-profiles,no-selfcheck")
     p.add_argument("--oracle", action="store_true", help="applique les solutions de référence (valide les tâches)")
     p.add_argument("--name", default="", help="nom du run (fichiers de résultats)")
     p.add_argument("--report", nargs="*", help="fusionne des fichiers de résultats JSON en un rapport Markdown")

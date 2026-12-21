@@ -48,3 +48,21 @@ def test_config_validation():
         Config.load(None, {"approval_mode": "yolo"})
     with pytest.raises(ValueError):
         Config.load(None, {"provider": "openai-paid"})
+
+
+def test_profiles_routing():
+    from forgeron.profiles import route
+
+    assert [p.name for p in route("Implémente l'algorithme de Dijkstra sur un graphe")][0] == "algo"
+    assert "ml" in [p.name for p in route("Entraîne un réseau de neurones avec scikit-learn")]
+    assert "bugfix" in [p.name for p in route("Le test échoue avec une exception")]
+    assert route("bonjour") == []
+
+
+def test_model_recommendation_by_memory():
+    from forgeron.llm import recommend_model
+
+    assert recommend_model(32, 4)[0] == "qwen3-coder:30b"
+    assert recommend_model(16, None)[0] == "qwen3:8b"
+    assert recommend_model(8, None)[0] == "qwen3:4b"
+    assert recommend_model(16, 24)[0] == "qwen3-coder:30b"

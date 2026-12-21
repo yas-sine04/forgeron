@@ -30,6 +30,7 @@ from .llm.text_tools import (
     render_tools_prompt,
     to_text_protocol,
 )
+from .profiles import VERIFY_PROMPT, guidance_for
 from .permissions import Decision, PermissionPolicy
 from .tools.base import ToolContext, ToolError, ToolRegistry, ToolResult
 from .ui import AgentUI
@@ -95,6 +96,7 @@ class Agent:
         self._recent_calls: deque[str] = deque(maxlen=10)
         self._dropped_calls = 0
         self._invalid_call = False
+        self.turn_request = ""
 
     # ------------------------------------------------------------------ configuration
     def _initial_tool_mode(self) -> str:
@@ -169,13 +171,17 @@ class Agent:
         return conversation_tokens(self.messages, schema_chars)
 
     def _shrink_old_tool_results(self, keep_last: int = 6, max_chars: int = 1200) -> bool:
+        """Raccourcit les vieux résultats d'outils et les longs raisonnements écrits en texte par le modèle
+        (les petits modèles « pensent à voix haute » dans leurs réponses, ce qui remplit vite le contexte)."""
         changed = False
-        tool_idx = [i for i, m in enumerate(self.messages) if m.role == "tool"]
-        for i in tool_idx[:-keep_last] if len(tool_idx) > keep_last else []:
-            m = self.messages[i]
-            if len(m.content) > max_chars:
-                m.content = truncate_middle(m.content, max_chars, "\n[… {n} caractères retirés pour économiser le contexte …]\n")
-                changed = True
+        marker = "\n[… {n} caractères retirés pour économiser le contexte …]\n"
+        for role, keep, limit in (("tool", keep_last, max_chars), ("assistant", 2, max_chars * 2)):
+            idx = [i for i, m in enumerate(self.messages) if m.role == role]
+            for i in idx[:-keep] if len(idx) > keep else []:
+                m = self.messages[i]
+                if len(m.content) > limit:
+                    m.content = truncate_middle(m.content, limit, marker)
+                    changed = True
         return changed
 
     def maybe_compact(self, force: bool = False) -> bool:
@@ -189,7 +195,8 @@ class Agent:
         self.ui.on_notice("🗜  Contexte presque plein : compaction de la conversation…", "dim")
         try:
             new_messages, summary = compact_messages(
-                self.messages, self.llm, keep_recent=int(self.config.get("context.keep_recent_messages", 8))
+                self.messages, self.llm, keep_recent=int(self.config.get("context.keep_recent_messages", 8)),
+                pinned_request=self.turn_request,
             )
         except LLMError as exc:
             self.ui.on_notice(f"Compaction impossible : {exc}", "warning")
@@ -197,6 +204,8 @@ class Agent:
         if summary:
             self.messages = new_messages
             self.last_prompt_tokens = 0
+            if self.estimated_tokens() >= threshold:  # les messages récents sont eux-mêmes trop gros
+                self._shrink_old_tool_results(keep_last=1, max_chars=800)
             self.ui.on_notice(f"✓ Conversation compactée (~{self.estimated_tokens()} tokens).", "dim")
             return True
         return False
@@ -346,7 +355,15 @@ class Agent:
         """Traite une demande de l'utilisateur. Renvoie la réponse finale de l'agent."""
         max_steps = max_steps or int(self.config.get("max_steps", 40))
         self.checkpoints.begin_turn(user_input[:80])
-        self.messages.append(Message(role="user", content=user_input))
+        content = user_input
+        if self.config.get("agent.profiles", True) and not user_input.lstrip().startswith("/"):
+            guidance, profiles = guidance_for(user_input)
+            content = f"{user_input}\n\n{guidance}"
+            if profiles:
+                self.ui.on_notice("🧭 Profil : " + ", ".join(p.label for p in profiles), "dim")
+        self.turn_request = user_input
+        self.messages.append(Message(role="user", content=content))
+        self_checked = not self.config.get("agent.self_check", True)
         self._recent_calls.clear()
         nudged = False
         degenerate_retries = 0
@@ -379,6 +396,11 @@ class Agent:
                             self.messages.append(Message(role="user", content=NUDGE))
                             continue
                         return "(le modèle n'a rien répondu)"
+                    if not self_checked and self.checkpoints.turns and self.checkpoints.turns[-1][1]:
+                        self_checked = True
+                        self.ui.on_notice("🔎 Auto-vérification : relecture de la demande point par point…", "dim")
+                        self.messages.append(Message(role="user", content=VERIFY_PROMPT.format(request=user_input)))
+                        continue
                     if resp.finish_reason == "length":
                         self.ui.on_notice("⚠ Réponse coupée : limite de tokens ou de contexte atteinte.", "warning")
                     return msg.content

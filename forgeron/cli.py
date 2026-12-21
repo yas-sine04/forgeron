@@ -23,7 +23,7 @@ from . import __version__
 from .agent import Agent, make_web_factory
 from .checkpoints import CheckpointManager
 from .config import APPROVAL_MODES, Config, data_dir, user_config_path, write_default_config
-from .llm import RECOMMENDED_PULL, LLMError, OllamaClient, create_client
+from .llm import LLMError, OllamaClient, create_client, recommend_model, system_memory_gb
 from .llm.base import Message
 from .sessions import list_sessions, load_session, new_session_id, save_session
 from .tools import build_registry
@@ -502,12 +502,18 @@ def cmd_doctor(argv: list[str]) -> int:
 
     row("Python", sys.version_info >= (3, 10), sys.version.split()[0])
     row("Configuration", True, ", ".join(config.sources) or f"valeurs par défaut ({user_config_path()} absent)")
+    ram, vram = system_memory_gb()
+    suggestion, why = recommend_model(ram, vram)
+    mem = f"RAM {ram:.0f} Go" if ram else "RAM inconnue"
+    if vram:
+        mem += f" · VRAM {vram:.0f} Go"
+    row("Mémoire", None if ram is None else True, f"{mem} → modèle conseillé : {suggestion} ({why})")
     try:
         llm = create_client(config)
         if isinstance(llm, OllamaClient):
             row("Ollama", True, f"v{llm.version()} sur {llm.host}")
             installed = [m.name for m in llm.list_models()]
-            row("Modèles installés", bool(installed), ", ".join(installed) or f"aucun — ollama pull {RECOMMENDED_PULL}")
+            row("Modèles installés", bool(installed), ", ".join(installed) or f"aucun — ollama pull {suggestion}")
         else:
             models = [m.name for m in llm.list_models()]
             row("Serveur OpenAI-compatible", True, f"{config.get('openai.base_url')} ({len(models)} modèles)")

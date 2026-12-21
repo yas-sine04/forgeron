@@ -28,7 +28,47 @@ MODEL_PREFERENCES = [
     "llama3.2",
 ]
 
-RECOMMENDED_PULL = "qwen2.5-coder:7b"
+RECOMMENDED_PULL = "qwen3:8b"  # repli si la mémoire de la machine est inconnue
+
+
+def system_memory_gb() -> tuple[float | None, float | None]:
+    """(RAM totale, VRAM NVIDIA totale) en Go ; None si inconnue."""
+    ram = vram = None
+    try:
+        import os
+
+        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+    except (ValueError, OSError, AttributeError):
+        pass
+    try:
+        import shutil
+        import subprocess
+
+        if shutil.which("nvidia-smi"):
+            out = subprocess.run(
+                ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout.split()
+            if out:
+                vram = max(float(x) for x in out) / 1024
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return ram, vram
+
+
+def recommend_model(ram_gb: float | None, vram_gb: float | None = None) -> tuple[str, str]:
+    """Modèle conseillé pour la machine, avec la raison.
+
+    Un modèle MoE comme qwen3-coder:30b (~3 milliards de paramètres actifs par token) reste rapide même
+    sur CPU : c'est le meilleur choix dès que ses ~19 Go (Q4) tiennent en mémoire avec le contexte.
+    """
+    if ram_gb is None:
+        return RECOMMENDED_PULL, "mémoire inconnue"
+    if (vram_gb or 0) >= 20 or ram_gb >= 28:
+        return "qwen3-coder:30b", "MoE : ~19 Go en Q4, rapide même sur CPU (3B paramètres actifs)"
+    if ram_gb >= 14 or (vram_gb or 0) >= 8:
+        return "qwen3:8b", "dense 8B : ~5 Go + contexte ; qwen3-coder:30b demanderait ~28 Go de RAM"
+    return "qwen3:4b", "petite machine : fiable seulement pour des tâches simples"
 
 
 def pick_model(installed: list[str]) -> str | None:
@@ -79,15 +119,18 @@ def create_client(config: Config) -> LLMClient:
         installed = [m.name for m in client.list_models()]
         chosen = pick_model(installed)
         if not chosen:
+            suggestion, why = recommend_model(*system_memory_gb())
             raise LLMError(
-                "Aucun modèle Ollama installé. Installez-en un, par exemple :\n"
-                f"  ollama pull {RECOMMENDED_PULL}"
+                "Aucun modèle Ollama installé. Modèle conseillé pour cette machine "
+                f"({why}) :\n  ollama pull {suggestion}"
             )
         client.model = chosen
     return client
 
 
 __all__ = [
+    "recommend_model",
+    "system_memory_gb",
     "LLMClient",
     "LLMError",
     "LLMResponse",
