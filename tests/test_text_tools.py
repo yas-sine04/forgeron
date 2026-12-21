@@ -153,3 +153,21 @@ def test_stream_filter_holds_bare_json_tool_calls():
     f3.feed("```python\nprint(1)\n```")
     f3.flush()
     assert "".join(out3) == "```python\nprint(1)\n```"
+
+
+def test_repairs_missing_braces_and_paren():
+    text = '```json\n{"name": "write_file", "arguments": {"path": "v.py", "content": "A = {\\n}")\n```'
+    clean, calls = parse_tool_calls(text, ["write_file"])
+    assert calls[0].arguments == {"path": "v.py", "content": "A = {\n}"}
+    assert clean == ""
+
+
+def test_repairs_unescaped_python_docstring_quotes():
+    text = '{"name": "edit_file", "arguments": {"path": "s.py", "old_string": "def f():\\n    """Doc."""\\n", "new_string": "y"}}'
+    _, calls = parse_tool_calls(text, ["edit_file"])
+    assert calls[0].arguments["old_string"] == 'def f():\n    """Doc."""\n'
+
+
+def test_unrepairable_call_is_left_as_text():
+    text = '{"name": "write_file", "arguments": {"path": "a.py" ?? }'
+    assert parse_tool_calls(text, ["write_file"]) == (text, [])

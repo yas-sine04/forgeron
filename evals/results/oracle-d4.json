@@ -1,0 +1,20 @@
+[
+ {
+  "task": "D4-reseau-neurones",
+  "difficulty": "difficile",
+  "category": "apprentissage automatique (réseau de neurones)",
+  "model": "oracle",
+  "variant": "complet",
+  "success": true,
+  "status": "ok",
+  "seconds": 0.6730187449999789,
+  "llm_calls": 0,
+  "tool_calls": 0,
+  "tool_errors": 0,
+  "tools": {},
+  "web_used": false,
+  "completion_tokens": 0,
+  "check_output": "..                                                                       [100%]\n2 passed in 0.08s",
+  "answer": ""
+ }
+]

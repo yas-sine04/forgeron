@@ -258,3 +258,22 @@ def test_switch_model_reevaluates_tool_mode(workspace):
     agent.switch_model("autre-modele")
     assert agent.llm.model == "autre-modele" and agent.tool_mode == "text"
     assert "# Tool calling protocol" in agent.messages[0].content
+
+
+def test_invalid_text_tool_call_triggers_a_retry(workspace):
+    broken = '{"name": "write_file", "arguments": {"path": "a.py", "content": "x = 1" ?? }'
+    agent, llm = make_agent(workspace, [
+        broken,
+        '{"name": "write_file", "arguments": {"path": "a.py", "content": "x = 1\\n"}}',
+        "Fichier créé.",
+    ], mode="full-auto")
+    assert agent.run("crée a.py") == "Fichier créé."
+    assert (workspace / "a.py").read_text() == "x = 1\n"
+    assert "not valid JSON" in llm.calls[1]["messages"][-1]["content"]
+
+
+def test_invalid_text_tool_call_retries_are_bounded(workspace):
+    broken = '{"name": "write_file", "arguments": {"path": "a.py" ?? }'
+    agent, llm = make_agent(workspace, [broken, broken, broken], mode="full-auto")
+    assert agent.run("crée a.py") == broken
+    assert len(llm.calls) == 3

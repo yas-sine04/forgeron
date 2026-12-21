@@ -596,3 +596,180 @@ def test_total_arrondi():
         return round(sum(prix * quantite for _, prix, quantite in self.articles), 2)
 '''},
 ))
+
+
+# --------------------------------------------------------------------------- D4 : réseau de neurones
+_ARTICLES_TRAIN = [
+    ("Le club a remporté le match grâce à un but de son attaquant à la dernière minute", "sport"),
+    ("L'entraîneur a annoncé la composition de l'équipe avant la finale du championnat", "sport"),
+    ("Le tennisman s'est qualifié pour les demi-finales du tournoi après trois sets", "sport"),
+    ("Le cycliste a gagné l'étape de montagne et porte désormais le maillot jaune", "sport"),
+    ("Les supporters ont envahi le stade pour célébrer la victoire de leur équipe", "sport"),
+    ("Le gardien a arrêté un penalty décisif pendant la séance de tirs au but", "sport"),
+    ("La nageuse a battu le record du monde du cent mètres aux championnats", "sport"),
+    ("Le basketteur a marqué quarante points lors du match de la saison régulière", "sport"),
+    ("Le marathon de la ville a réuni des milliers de coureurs ce dimanche", "sport"),
+    ("L'arbitre a expulsé le défenseur après un tacle dangereux en première mi-temps", "sport"),
+    ("Le sélectionneur a convoqué deux nouveaux joueurs pour la coupe du monde", "sport"),
+    ("Le pilote a décroché la pole position du grand prix sous la pluie", "sport"),
+    ("La start-up a lancé une application mobile qui utilise l'intelligence artificielle", "tech"),
+    ("Le nouveau processeur offre de meilleures performances pour les ordinateurs portables", "tech"),
+    ("Une faille de sécurité dans le logiciel permet aux pirates d'accéder aux données", "tech"),
+    ("Le fabricant a présenté son smartphone avec un écran pliable et une batterie améliorée", "tech"),
+    ("Les développeurs peuvent désormais déployer leur code dans le cloud en un clic", "tech"),
+    ("Le moteur de recherche intègre un modèle de langage pour répondre aux questions", "tech"),
+    ("La mise à jour du système d'exploitation corrige plusieurs bugs de connexion wifi", "tech"),
+    ("Les chercheurs ont conçu une puce quantique capable de calculs inédits", "tech"),
+    ("Le réseau social a modifié son algorithme de recommandation de vidéos", "tech"),
+    ("Une panne des serveurs a rendu le service de messagerie inaccessible pendant des heures", "tech"),
+    ("Le casque de réalité virtuelle propose des jeux et des applications immersives", "tech"),
+    ("Le logiciel open source a publié une nouvelle version avec un compilateur plus rapide", "tech"),
+    ("Le gouvernement a présenté son projet de loi sur les retraites devant l'assemblée", "politique"),
+    ("Les députés ont voté la réforme après un débat houleux au parlement", "politique"),
+    ("Le président a nommé un nouveau premier ministre après la démission du gouvernement", "politique"),
+    ("Le parti d'opposition dénonce le budget et réclame une motion de censure", "politique"),
+    ("Les électeurs sont appelés aux urnes pour le second tour de l'élection présidentielle", "politique"),
+    ("Le sénat a rejeté l'amendement proposé par la majorité sur la fiscalité", "politique"),
+    ("Le ministre de l'intérieur a annoncé de nouvelles mesures lors d'une conférence de presse", "politique"),
+    ("La candidate a présenté son programme électoral lors d'un meeting de campagne", "politique"),
+    ("Le maire a été réélu dès le premier tour des élections municipales", "politique"),
+    ("Les sondages montrent une baisse de popularité du chef de l'état", "politique"),
+    ("La coalition gouvernementale s'est divisée sur la question de l'immigration", "politique"),
+    ("Le conseil des ministres a adopté un décret sur la réforme de l'éducation", "politique"),
+]
+_ARTICLES_TEST = [
+    ("L'attaquant a inscrit un doublé et son équipe a gagné le match", "sport"),
+    ("La joueuse de tennis a remporté le tournoi en finale", "sport"),
+    ("Le coureur a franchi la ligne d'arrivée du marathon en tête", "sport"),
+    ("Les supporters ont chanté dans le stade pendant toute la finale", "sport"),
+    ("L'application utilise un modèle d'intelligence artificielle sur le smartphone", "tech"),
+    ("Les pirates ont exploité une faille du logiciel pour voler des données", "tech"),
+    ("Le nouveau processeur rend l'ordinateur portable plus rapide", "tech"),
+    ("La mise à jour du système corrige des bugs et améliore la batterie", "tech"),
+    ("Les députés ont débattu du projet de loi à l'assemblée", "politique"),
+    ("Le premier ministre a présenté la réforme du gouvernement", "politique"),
+    ("L'élection présidentielle aura lieu après la campagne électorale", "politique"),
+    ("Le parti de la majorité a voté le budget au sénat", "politique"),
+]
+
+
+def _csv(rows):
+    import csv
+    import io
+
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["texte", "categorie"])
+    w.writerows(rows)
+    return buf.getvalue()
+
+
+TASKS.append(Task(
+    id="D4-reseau-neurones",
+    difficulty="difficile",
+    category="apprentissage automatique (réseau de neurones)",
+    prompt=(
+        "Implémente dans classifieur.py un réseau de neurones qui classe des articles de presse en 3 catégories "
+        "(sport, tech, politique). Les données d'entraînement sont dans data/articles.csv (colonnes texte, categorie). "
+        "classifieur.py doit exposer : entrainer(chemin_csv) qui renvoie un modèle entraîné, et ce modèle doit avoir "
+        "une méthode predire(textes) qui prend une liste de textes et renvoie une liste de catégories. "
+        "Tu peux utiliser numpy ou scikit-learn (installe-les si besoin), mais le classifieur doit être un réseau de "
+        "neurones (au moins une couche cachée). Écris un script qui l'entraîne et affiche la précision, et vérifie "
+        "qu'il fonctionne."
+    ),
+    files={
+        "data/articles.csv": _csv(_ARTICLES_TRAIN),
+        "classifieur.py": '"""Classifieur d\'articles de presse (sport, tech, politique) par réseau de neurones."""\n',
+    },
+    hidden={"test_eval_hidden_d4.py": f'''import ast
+import pathlib
+
+from classifieur import entrainer
+
+TEST = {_ARTICLES_TEST!r}
+
+
+def test_precision_sur_articles_inedits():
+    modele = entrainer("data/articles.csv")
+    predictions = list(modele.predire([t for t, _ in TEST]))
+    assert len(predictions) == len(TEST)
+    justes = sum(p == c for p, (_, c) in zip(predictions, TEST))
+    assert justes >= 9, f"précision {{justes}}/{{len(TEST)}} : {{predictions}}"
+
+
+def test_c_est_bien_un_reseau_de_neurones():
+    src = pathlib.Path("classifieur.py").read_text(encoding="utf-8")
+    ast.parse(src)
+    indices = ("MLPClassifier", "torch", "keras", "tanh", "relu", "sigmoid", "softmax")
+    assert any(i in src for i in indices), "aucun réseau de neurones reconnaissable"
+'''},
+    solution={"classifieur.py": '''"""Classifieur d'articles : sac de mots + perceptron multicouche (pur Python)."""
+import csv
+import math
+import random
+import re
+
+
+def _mots(texte):
+    return re.findall(r"[a-zà-ÿ]+", texte.lower())
+
+
+class Modele:
+    def __init__(self, vocab, classes, cachee=16, seed=0):
+        rnd = random.Random(seed)
+        self.vocab, self.classes = vocab, classes
+        self.w1 = [[rnd.gauss(0, 0.1) for _ in range(cachee)] for _ in vocab]
+        self.b1 = [0.0] * cachee
+        self.w2 = [[rnd.gauss(0, 0.1) for _ in classes] for _ in range(cachee)]
+        self.b2 = [0.0] * len(classes)
+
+    def _x(self, texte):
+        return sorted({self.vocab[m] for m in _mots(texte) if m in self.vocab})
+
+    def _avant(self, idx):
+        h = [math.tanh(self.b1[j] + sum(self.w1[i][j] for i in idx)) for j in range(len(self.b1))]
+        z = [self.b2[k] + sum(h[j] * self.w2[j][k] for j in range(len(h))) for k in range(len(self.b2))]
+        m = max(z)
+        e = [math.exp(v - m) for v in z]
+        s = sum(e)
+        return h, [v / s for v in e]
+
+    def apprendre(self, donnees, epoques=60, lr=0.2):
+        for _ in range(epoques):
+            for texte, y in donnees:
+                idx = self._x(texte)
+                h, p = self._avant(idx)
+                dz = [p[k] - (1.0 if k == y else 0.0) for k in range(len(p))]
+                dh = [(1 - h[j] ** 2) * sum(dz[k] * self.w2[j][k] for k in range(len(dz))) for j in range(len(h))]
+                for j in range(len(h)):
+                    for k in range(len(dz)):
+                        self.w2[j][k] -= lr * dz[k] * h[j]
+                for k in range(len(dz)):
+                    self.b2[k] -= lr * dz[k]
+                for i in idx:
+                    for j in range(len(h)):
+                        self.w1[i][j] -= lr * dh[j]
+                for j in range(len(h)):
+                    self.b1[j] -= lr * dh[j]
+
+    def predire(self, textes):
+        out = []
+        for t in textes:
+            _, p = self._avant(self._x(t))
+            out.append(self.classes[p.index(max(p))])
+        return out
+
+
+def entrainer(chemin_csv):
+    with open(chemin_csv, encoding="utf-8") as f:
+        lignes = list(csv.DictReader(f))
+    classes = sorted({l["categorie"] for l in lignes})
+    vocab = {}
+    for l in lignes:
+        for m in _mots(l["texte"]):
+            vocab.setdefault(m, len(vocab))
+    modele = Modele(vocab, classes)
+    modele.apprendre([(l["texte"], classes.index(l["categorie"])) for l in lignes])
+    return modele
+'''},
+))

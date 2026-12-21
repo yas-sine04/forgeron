@@ -1,0 +1,25 @@
+[
+ {
+  "task": "D4-reseau-neurones",
+  "difficulty": "difficile",
+  "category": "apprentissage automatique (réseau de neurones)",
+  "model": "qwen3:4b",
+  "variant": "complet",
+  "success": false,
+  "status": "timeout",
+  "seconds": 5630.2,
+  "llm_calls": 0,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "tools": {
+   "read_file": 1,
+   "run_command": 3,
+   "edit_file": 1,
+   "write_file": 1
+  },
+  "web_used": false,
+  "completion_tokens": 0,
+  "check_output": "==================================== ERRORS ====================================\n___________________ ERROR collecting test_eval_hidden_d4.py ____________________\nImportError while importing test module '/tmp/forgeron-eval-wu88fagd/D4-reseau-neurones/test_eval_hidden_d4.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/usr/local/lib/python3.13/importlib/__init__.py:88: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntest_eval_hidden_d4.py:4: in <module>\n    from classifieur import entrainer\nE   ImportError: cannot import name 'entrainer' from 'classifieur' (/tmp/forgeron-eval-wu88fagd/D4-reseau-neurones/classifieur.py)\n=========================== short test summary info ============================\nERROR test_eval_hidden_d4.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.83s",
+  "answer": "[timeout] délai de la tâche dépassé"
+ }
+]

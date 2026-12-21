@@ -24,6 +24,7 @@ from .llm.base import (
 from .llm.ollama import OllamaClient
 from .llm.text_tools import (
     ToolCallStreamFilter,
+    INVALID_CALL_NUDGE,
     looks_like_tool_call,
     parse_tool_calls,
     render_tools_prompt,
@@ -93,6 +94,7 @@ class Agent:
         self.total_completion_tokens = 0
         self._recent_calls: deque[str] = deque(maxlen=10)
         self._dropped_calls = 0
+        self._invalid_call = False
 
     # ------------------------------------------------------------------ configuration
     def _initial_tool_mode(self) -> str:
@@ -242,6 +244,8 @@ class Agent:
             clean, calls = parse_tool_calls(msg.content, known)
             if calls:
                 msg.content, msg.tool_calls = clean, self._sequential_calls(calls)
+            else:
+                self._invalid_call = True
         self.last_prompt_tokens = resp.usage.prompt_tokens or self.last_prompt_tokens
         self.total_completion_tokens += resp.usage.completion_tokens
         return resp
@@ -346,10 +350,12 @@ class Agent:
         self._recent_calls.clear()
         nudged = False
         degenerate_retries = 0
+        invalid_retries = 0
         try:
             for _ in range(max_steps):
                 self.maybe_compact()
                 try:
+                    self._invalid_call = False
                     resp = self._call_llm()
                 except LLMError as exc:
                     if not _is_degenerate(exc) or degenerate_retries >= 2:
@@ -361,6 +367,11 @@ class Agent:
                 msg = resp.message
                 self.messages.append(msg)
                 if not msg.tool_calls:
+                    if self._invalid_call and invalid_retries < 2:
+                        invalid_retries += 1
+                        self.ui.on_notice("⚠  Appel d'outil illisible (JSON invalide) : le modèle est relancé.", "warning")
+                        self.messages.append(Message(role="user", content=INVALID_CALL_NUDGE))
+                        continue
                     if not msg.content.strip():
                         if not nudged:
                             nudged = True

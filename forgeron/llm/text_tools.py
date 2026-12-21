@@ -63,15 +63,55 @@ def _fix_json(text: str) -> str:
     return text
 
 
+def _close_brackets(text: str) -> str | None:
+    """Ferme les accolades/crochets manquants en fin de JSON (les petits modèles oublient souvent les
+    derniers `}}` ou les remplacent par `)`). Renvoie None si la chaîne de caractères n'est pas terminée."""
+    text = text.rstrip().rstrip(")").rstrip()
+    stack: list[str] = []
+    in_str = escaped = False
+    for ch in text:
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if not stack or stack.pop() != ch:
+                return None
+    if in_str or not stack:
+        return None
+    return text + "".join(reversed(stack))
+
+
+def _repairs(candidate: str, tail: str) -> list[str]:
+    out = [candidate, _fix_json(candidate)]
+    # Triple guillemets Python copiés tels quels dans une chaîne JSON (docstrings) : jamais valides en JSON.
+    if '"""' in candidate:
+        out.append(_fix_json(candidate.replace('"""', '\\"\\"\\"')))
+    closed = _close_brackets(tail)
+    if closed:
+        out.append(closed)
+        if '"""' in closed:
+            out.append(closed.replace('"""', '\\"\\"\\"'))
+    return out
+
+
 def _loads_lenient(text: str):
     text = text.strip()
     if not text:
         return None
     start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
+    if start < 0:
         return None
-    candidate = text[start : end + 1]
-    for attempt in (candidate, _fix_json(candidate)):
+    candidate = text[start : end + 1] if end > start else text[start:]
+    tail = re.sub(r"\s*```\s*$", "", text[start:])
+    for attempt in _repairs(candidate, tail):
         try:
             return json.loads(attempt)
         except json.JSONDecodeError:
@@ -146,7 +186,17 @@ def parse_tool_calls(text: str, known_tools: Iterable[str] | None = None) -> tup
             calls.append(call)
             spans.append((start, end))
     if not calls:
-        return text, []
+        # Dernier recours : un seul appel au JSON abîmé (accolades manquantes, triples guillemets…)
+        body = FENCE_RE.search(text)
+        fenced = body.group(1) if body else None
+        if fenced is None and text.lstrip().startswith("```"):
+            fenced = re.sub(r"^\s*```\w*\s*", "", text)
+        source = fenced if fenced is not None else text
+        call = _to_call(_loads_lenient(source), known)
+        if call is None:
+            return text, []
+        prefix = text[: text.find("```")] if fenced is not None else text[: text.find("{")]
+        return prefix.strip(), [call]
     clean_parts, pos = [], 0
     for start, end in spans:
         clean_parts.append(text[pos:start])
@@ -155,6 +205,13 @@ def parse_tool_calls(text: str, known_tools: Iterable[str] | None = None) -> tup
     clean = "".join(clean_parts)
     clean = re.sub(r"```(?:json|tool_call|tool)?\s*```", "", clean)  # blocs de code devenus vides
     return clean.strip(), calls
+
+
+INVALID_CALL_NUDGE = (
+    "Your last message looks like a tool call but it is not valid JSON, so NOTHING was executed. "
+    "Send the tool call again as ONE valid JSON object: escape double quotes inside strings as \\\" "
+    "and newlines as \\n, and close every brace."
+)
 
 
 def looks_like_tool_call(text: str) -> bool:
