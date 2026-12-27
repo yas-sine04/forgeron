@@ -52,7 +52,7 @@ Si `model` n'est pas configuré, Forgeron choisit automatiquement le meilleur mo
 ### 2. Forgeron
 
 ```bash
-git clone <ce dépôt> forgeron && cd forgeron
+git clone https://github.com/yas-sine04/forgeron.git && cd forgeron
 pip install -e .          # ou : pipx install .
 forgeron doctor           # vérifie le modèle, les outils et l'accès web
 ```
@@ -208,6 +208,20 @@ pytest            # 100+ tests, sans réseau ni modèle (faux LLM scripté, tran
 - Les petits modèles (≤ 3B) appellent mal les outils et peuvent tourner en rond : ils servent surtout à tester l'installation.
 - DuckDuckGo peut bloquer temporairement les recherches automatisées : SearXNG règle le problème.
 
+## Évaluation
+
+Le dossier `evals/` contient un banc d'essai de 10 tâches (facile, moyen, difficile : bugs, refactoring, cache LRU,
+versions PyPI à vérifier en ligne, CLI, Dijkstra, réseau de neurones…). Chaque tâche est jouée dans un dépôt temporaire,
+puis vérifiée par des tests cachés que l'agent ne voit jamais.
+
+```bash
+python -m evals.run_eval --oracle                      # vérifie les tâches avec les solutions de référence
+python -m evals.run_eval -m qwen3-coder:30b --workers 1 # évalue un modèle
+python -m evals.run_eval -m qwen3:4b --ablation no-profiles,no-selfcheck   # mesure l'effet d'une fonctionnalité
+```
+
+Les résultats (JSON + tableau Markdown) sont écrits dans `evals/results/`.
+
 ## Licence
 
-MIT.
+MIT — voir [LICENSE](LICENSE).
