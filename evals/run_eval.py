@@ -298,8 +298,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Évaluation « {name} » : {len(tasks)} tâches, {args.workers} en parallèle", flush=True)
     results: list[Result] = []
 
+    done_dir = log_dir / "done"  # un fichier par tâche terminée : un run interrompu reprend où il en était
+    done_dir.mkdir(exist_ok=True)
+
     def job(t: Task) -> Result:
+        saved = done_dir / f"{t.id}.json"
+        if saved.exists() and not args.oracle:
+            r = Result(**json.loads(saved.read_text()))
+            print(f"  ↺ {r.task:<24} déjà fait ({'réussi' if r.success else r.status})", flush=True)
+            return r
         r = run_task(t, args, variant, log_dir, tmp_root)
+        if not args.oracle:
+            saved.write_text(json.dumps(asdict(r), ensure_ascii=False))
         print(f"  {'✅' if r.success else '❌'} {r.task:<24} {r.status:<10} {fmt_time(r.seconds):>10} "
               f"outils={r.tool_calls} erreurs={r.tool_errors}", flush=True)
         return r
